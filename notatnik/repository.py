@@ -149,3 +149,27 @@ class NoteRepository:
         with self.connect() as connection:
             cursor = connection.execute("DELETE FROM notes WHERE id = ?", (note_id,))
             return cursor.rowcount > 0
+
+    def save_ai_result(self, note_id: int, kind: str, content: str, model: str) -> int:
+        if kind not in AI_KINDS:
+            raise NoteError(f"Nieznany rodzaj wyniku \"{kind}\". Dozwolone są: {', '.join(AI_KINDS)}.")
+        if not content.strip():
+            raise NoteError("Wynik modelu jest pusty, więc nie został zapisany.")
+        with self.connect() as connection:
+            try:
+                cursor = connection.execute(
+                    "INSERT INTO ai_results (note_id, kind, content, model, created_at) VALUES (?, ?, ?, ?, ?)",
+                    (note_id, kind, content.strip(), model, now_text()),
+                )
+            except sqlite3.IntegrityError:
+                # foreign key: there is no note with this number
+                raise NoteError(f"Nie znaleziono notatki o numerze {note_id}, więc wyniku nie zapisano.")
+            return int(cursor.lastrowid)
+
+    def list_ai_results(self, note_id: int) -> list[AiResult]:
+        with self.connect() as connection:
+            rows = connection.execute(
+                f"SELECT {AI_COLUMNS} FROM ai_results WHERE note_id = ? ORDER BY created_at DESC, id DESC",
+                (note_id,),
+            ).fetchall()
+        return [AiResult(**dict(row)) for row in rows]
