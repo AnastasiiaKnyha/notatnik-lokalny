@@ -46,6 +46,17 @@ def check_text(title: str, content: str) -> None:
     if not content.strip():
         raise NoteError("Treść nie może być pusta. Wpisz treść notatki.")
 
+def lower_text(text: str | None) -> str | None:
+    # sqlite lower() changes only english letters, python also changes Ł into ł
+    if text is None:
+        return None
+    return text.lower()
+
+
+def like_pattern(phrase: str) -> str:
+    # % and _ have a special meaning in LIKE, so they are escaped with a backslash
+    escaped = phrase.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
 
 class NoteRepository:
     # all sql of the project is in this class, the window will only call its methods
@@ -104,6 +115,20 @@ class NoteRepository:
         with self.connect() as connection:
             rows = connection.execute(
                 f"SELECT {NOTE_COLUMNS} FROM notes ORDER BY updated_at DESC, id DESC"
+            ).fetchall()
+        return [Note(**dict(row)) for row in rows]
+
+    def search(self, phrase: str) -> list[Note]:
+        # empty phrase means no filter
+        if not phrase.strip():
+            return self.list_all()
+        pattern = like_pattern(phrase.strip())
+        with self.connect() as connection:
+            rows = connection.execute(
+                f"""SELECT {NOTE_COLUMNS} FROM notes
+                WHERE lower_pl(title) LIKE ? ESCAPE '\\' OR lower_pl(content) LIKE ? ESCAPE '\\'
+                ORDER BY updated_at DESC, id DESC""",
+                (pattern, pattern),
             ).fetchall()
         return [Note(**dict(row)) for row in rows]
 
