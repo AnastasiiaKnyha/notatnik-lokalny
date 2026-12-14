@@ -79,3 +79,48 @@ class NoteRepository:
     def schema_version(self) -> int:
         with self.connect() as connection:
             return int(connection.execute("PRAGMA user_version").fetchone()[0])
+
+    def add(self, title: str, content: str) -> int:
+        check_text(title, content)
+        now = now_text()
+        with self.connect() as connection:
+            cursor = connection.execute(
+                "INSERT INTO notes (title, content, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                (title.strip(), content, now, now),
+            )
+            return int(cursor.lastrowid)
+
+    def get(self, note_id: int) -> Note:
+        with self.connect() as connection:
+            row = connection.execute(
+                f"SELECT {NOTE_COLUMNS} FROM notes WHERE id = ?",
+                (note_id,),
+            ).fetchone()
+        if row is None:
+            raise NoteError(f"Nie znaleziono notatki o numerze {note_id}. Mogła zostać usunięta.")
+        return Note(**dict(row))
+
+    def list_all(self) -> list[Note]:
+        with self.connect() as connection:
+            rows = connection.execute(
+                f"SELECT {NOTE_COLUMNS} FROM notes ORDER BY updated_at DESC, id DESC"
+            ).fetchall()
+        return [Note(**dict(row)) for row in rows]
+
+    def update(self, note_id: int, title: str, content: str) -> Note:
+        check_text(title, content)
+        with self.connect() as connection:
+            cursor = connection.execute(
+                "UPDATE notes SET title = ?, content = ?, updated_at = ? WHERE id = ?",
+                (title.strip(), content, now_text(), note_id),
+            )
+            changed = cursor.rowcount
+        if changed == 0:
+            raise NoteError(f"Nie znaleziono notatki o numerze {note_id}. Mogła zostać usunięta.")
+        return self.get(note_id)
+
+    def delete(self, note_id: int) -> bool:
+        # results from the model are removed together with the note, see ON DELETE CASCADE
+        with self.connect() as connection:
+            cursor = connection.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+            return cursor.rowcount > 0
